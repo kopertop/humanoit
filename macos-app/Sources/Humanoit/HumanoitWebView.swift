@@ -5,6 +5,8 @@ import WebKit
 /// and WebKit's browser-only context menu items are removed.
 final class HumanoitWebView: WKWebView {
 	var dragLayout: () -> DragLayout = { DragLayout() }
+	/// Starts the window drag; replaceable so debug builds can observe it.
+	var startDrag: (NSWindow, NSEvent) -> Void = { window, event in window.performDrag(with: event) }
 
 	override func mouseDown(with event: NSEvent) {
 		let local = convert(event.locationInWindow, from: nil)
@@ -13,7 +15,7 @@ final class HumanoitWebView: WKWebView {
 			if event.clickCount == 2 {
 				Self.titleBarDoubleClick(window)
 			} else {
-				window.performDrag(with: event)
+				startDrag(window, event)
 			}
 			return
 		}

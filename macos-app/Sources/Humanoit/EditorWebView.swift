@@ -47,6 +47,9 @@ struct EditorWebView: NSViewRepresentable {
 
 @MainActor
 final class EditorCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+	#if DEBUG
+	static var debugDownloadDirectory: URL?
+	#endif
 	private let origin: String
 	private var popups: [NSWindow] = []
 	private var reloadObserver: NSObjectProtocol?
@@ -99,10 +102,18 @@ final class EditorCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
 
 	func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
 				  suggestedFilename: String) async -> URL? {
+		#if DEBUG
+		// Debug harness: save straight into a test folder (save panels run out of process and can't be driven).
+		if let directory = Self.debugDownloadDirectory {
+			let url = directory.appending(path: suggestedFilename)
+			try? FileManager.default.removeItem(at: url)
+			return url
+		}
+		#endif
 		let panel = NSSavePanel()
 		panel.nameFieldStringValue = suggestedFilename
 		panel.canCreateDirectories = true
-		guard panel.runModal() == .OK, let url = panel.url else { return nil }
+		guard await present(panel, from: download.webView) == .OK, let url = panel.url else { return nil }
 		// The panel already confirmed replacement; WKDownload refuses to overwrite on its own.
 		try? FileManager.default.removeItem(at: url)
 		return url
@@ -116,7 +127,15 @@ final class EditorCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
 		panel.allowsMultipleSelection = parameters.allowsMultipleSelection
 		panel.canChooseDirectories = parameters.allowsDirectories
 		panel.canChooseFiles = !parameters.allowsDirectories
-		return panel.runModal() == .OK ? panel.urls : nil
+		return await present(panel, from: webView) == .OK ? panel.urls : nil
+	}
+
+	/// Shows a file panel as a sheet on the page's window, as Mac apps do.
+	private func present(_ panel: NSSavePanel, from webView: WKWebView?) async -> NSApplication.ModalResponse {
+		guard let window = webView?.window ?? NSApp.keyWindow else { return panel.runModal() }
+		return await withCheckedContinuation { continuation in
+			panel.beginSheetModal(for: window) { continuation.resume(returning: $0) }
+		}
 	}
 
 	func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,

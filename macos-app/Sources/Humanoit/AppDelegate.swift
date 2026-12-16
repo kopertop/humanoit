@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 		windowController = controller
 		bridge.onStateChange = { [weak self] previous, state in self?.editorChanged(from: previous, to: state) }
 		bridge.onReady = { color in
+			// Every page load (including in-page navigation) needs the traffic-light inset again.
+			controller.layoutTrafficLights(resendInset: true)
 			guard let color else { return }
 			UserDefaults.standard.set(color.hexString, forKey: Self.backgroundKey)
 			controller.window?.backgroundColor = color

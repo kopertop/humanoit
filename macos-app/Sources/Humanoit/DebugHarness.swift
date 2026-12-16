@@ -47,6 +47,25 @@ final class DebugHarness {
 			NSApp.terminate(nil)
 			try? await Task.sleep(for: .milliseconds(1000))
 			result["state"] = stateDump(app)
+		case "dragClicks":
+			result["dragClicks"] = await dragClicks(app)
+		case "focusWeb":
+			if let webView = app.bridge.webView { result["focused"] = webView.window?.makeFirstResponder(webView) ?? false }
+		case "pasteboard":
+			if arg.hasPrefix("set:") {
+				NSPasteboard.general.clearContents()
+				result["set"] = NSPasteboard.general.setString(String(arg.dropFirst(4)), forType: .string)
+			} else {
+				result["string"] = NSPasteboard.general.string(forType: .string) ?? NSNull()
+			}
+		case "downloadDir":
+			EditorCoordinator.debugDownloadDirectory = arg.isEmpty ? nil : URL(filePath: arg, directoryHint: .isDirectory)
+			result["downloadDir"] = arg
+		case "cancelPanel":
+			if let window = app.windowController?.window, let panel = window.attachedSheet as? NSSavePanel {
+				window.endSheet(panel, returnCode: .cancel)
+				result["cancelled"] = true
+			}
 		case "sheet":
 			result["ended"] = endSheet(app, arg)
 			try? await Task.sleep(for: .milliseconds(500))
@@ -119,8 +138,11 @@ final class DebugHarness {
 				window.standardWindowButton(kind).map { NSStringFromRect($0.convert($0.bounds, to: nil)) }
 			}
 			if let sheet = window.attachedSheet {
-				let texts = Self.texts(in: sheet.contentView)
-				dump["sheet"] = texts
+				if let panel = sheet as? NSSavePanel {
+					dump["savePanel"] = ["name": panel.nameFieldStringValue, "kind": panel is NSOpenPanel ? "open" : "save"]
+				} else {
+					dump["sheet"] = Self.texts(in: sheet.contentView)
+				}
 			}
 		}
 		return dump
@@ -165,6 +187,39 @@ final class DebugHarness {
 		return ["setting": UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "default (Zoom)",
 				"before": NSStringFromRect(before), "after": NSStringFromRect(after),
 				"miniaturized": window.isMiniaturized, "zoomed": window.isZoomed]
+	}
+
+	/// Sends real single clicks (down + up) to the web view and records whether a window drag starts.
+	private func dragClicks(_ app: AppDelegate) async -> [String: Any] {
+		guard let window = app.windowController?.window, let webView = app.bridge.webView as? HumanoitWebView,
+			  let region = app.bridge.layout.region?.cgRect else { return ["error": "not ready"] }
+		let layout = app.bridge.layout
+		var drags: [String] = []
+		let original = webView.startDrag
+		webView.startDrag = { _, event in drags.append("clickCount=\(event.clickCount)") }
+		defer { webView.startDrag = original }
+		func click(_ point: CGPoint) {
+			let local = webView.isFlipped ? point : CGPoint(x: point.x, y: webView.bounds.height - point.y)
+			let location = webView.convert(local, to: nil)
+			for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+				if let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+					timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+					context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+					type == .leftMouseDown ? webView.mouseDown(with: event) : webView.mouseUp(with: event)
+				}
+			}
+		}
+		guard let empty = stride(from: region.minX, to: region.maxX, by: 4)
+			.map({ CGPoint(x: $0, y: region.midY) }).first(where: layout.isDraggable) else { return ["error": "no empty area"] }
+		click(empty)
+		let afterEmpty = drags.count
+		// The active project tab: clicking it is harmless (it is already selected).
+		let tab = try? await webView.evaluateJavaScript(
+			"(()=>{const r=document.querySelector('.pg-project-tab.active .pg-project-tab-name').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()") as? [Double]
+		if let tab, tab.count == 2 { click(CGPoint(x: tab[0], y: tab[1])) }
+		try? await Task.sleep(for: .milliseconds(300))
+		return ["emptyPoint": NSStringFromPoint(empty), "dragsAfterEmptyClick": afterEmpty,
+				"dragsAfterTabClick": drags.count - afterEmpty, "drags": drags, "tabPoint": tab ?? []]
 	}
 
 	private func endSheet(_ app: AppDelegate, _ choice: String) -> String {
