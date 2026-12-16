@@ -7,6 +7,7 @@ import {prepareLookEyes} from '../portrait/eye-atlas.js'
 import {prepareEpicGroom} from '../hair-studio/epic-grooms.js'
 import {addGarmentPreset} from '../clothing/atelier.js'
 import {petiteCard} from '../survey/petite-fit.js'
+import {applyGarmentFit,starterCard} from '../content/starter-card.js'
 import {hasRegions} from '../head/regions.js'
 // Resolve immutable identity assets separately from the editable project.
 // The body solver and pose engine reuse typed arrays on each frame.
@@ -37,7 +38,9 @@ export function stateFor(id,engine,library,prev){
     const state=project(id,engine)
     const body=starter.bodies.find(b=>b.id===state.preset)
     if(body?.fit==='petite')petiteCard(state,body)
+    else if(body?.sourceRaw)starterCard(state,body)
     for(const id of body?.outfit??[])addGarmentPreset(state,id)
+    applyGarmentFit(state,body?.garmentFit)
     return state
   }
   const state=nativeProject(entry,prev)
