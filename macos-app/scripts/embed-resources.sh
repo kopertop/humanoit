@@ -10,7 +10,7 @@ rm -rf "$RES/editor" "$RES/repo" "$RES/server"
 /usr/bin/ditto "$BUILD/editor" "$RES/editor"
 /usr/bin/ditto "$BUILD/repo" "$RES/repo"
 mkdir -p "$RES/server"
-for module in app-server gate router static; do
+for module in app-server gate router static native-files; do
 	/usr/bin/ditto "$SRCROOT/server/$module.mjs" "$RES/server/$module.mjs"
 done
 

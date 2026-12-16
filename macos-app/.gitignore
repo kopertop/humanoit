@@ -9,3 +9,5 @@ xcuserdata/
 Config/
 # The repo root ignores .env.*; keep the committed sample.
 !.env.sample
+# The repo root ignores *.PNG (case-insensitively on macOS); keep the app icon.
+!Sources/Humanoit/Assets.xcassets/**/*.png

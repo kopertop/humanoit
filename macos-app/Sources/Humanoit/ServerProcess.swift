@@ -76,6 +76,22 @@ final class ServerProcess {
 		}
 	}
 
+	/// Lets the page fetch one file opened from Finder. Returns the one-time token, or nil if the server isn't running.
+	func registerFile(_ url: URL) -> String? {
+		guard let input, process?.isRunning == true else { return nil }
+		let token = LaunchSecret.hex(byteCount: 16)
+		let path = Data(url.path.utf8).base64EncodedString()
+			.replacingOccurrences(of: "+", with: "-")
+			.replacingOccurrences(of: "/", with: "_")
+			.replacingOccurrences(of: "=", with: "")
+		do {
+			try input.fileHandleForWriting.write(contentsOf: Data("OPEN \(token) \(path)\n".utf8))
+		} catch {
+			return nil
+		}
+		return token
+	}
+
 	/// SIGTERM, then SIGKILL if the server is still running after the grace period.
 	func stop(grace: TimeInterval = 3) {
 		guard let task = process, task.isRunning else { return }

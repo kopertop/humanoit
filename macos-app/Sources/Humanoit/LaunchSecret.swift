@@ -8,10 +8,15 @@ struct LaunchSecret: Sendable {
 	let value: String
 
 	init() {
-		var bytes = [UInt8](repeating: 0, count: 32)
+		value = Self.hex(byteCount: 32)
+	}
+
+	/// Cryptographically random lowercase hex.
+	static func hex(byteCount: Int) -> String {
+		var bytes = [UInt8](repeating: 0, count: byteCount)
 		let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
 		precondition(status == errSecSuccess, "SecRandomCopyBytes failed: \(status)")
-		value = bytes.map { String(format: "%02x", $0) }.joined()
+		return bytes.map { String(format: "%02x", $0) }.joined()
 	}
 
 	init(value: String) {

@@ -933,6 +933,9 @@ export async function start(choice){
     if(warning&&(choice||requestedFile)&&!custom)ctx.files.show(true)
     if(warning)ctx.notify(warning,true)
     if(import.meta.env.MODE!=='web'&&(import.meta.env.DEV||params.has('qa')))window.humanoit=window.ultrahuman=window.forma=ctx
+    // Humanoit.app (macOS): native menus and window state. Absent from web and dev builds.
+    if(import.meta.env.VITE_HUMANOIT_APP&&window.webkit?.messageHandlers?.humanoit)
+      import('../platform/native.js').then(m=>m.installNative(ctx)).catch(e=>console.error(e))
     ctx.dom.root.inert=false
     loading.remove()
     document.documentElement.dataset.ready='true'

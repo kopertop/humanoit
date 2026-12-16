@@ -4,6 +4,7 @@ import {dirname, join, resolve} from 'node:path'
 import {createInterface} from 'node:readline'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {checkRequest} from './gate.mjs'
+import {createNativeFiles} from './native-files.mjs'
 import {createRouter} from './router.mjs'
 import {SECURITY_HEADERS, createStatic} from './static.mjs'
 
@@ -35,9 +36,10 @@ export const loadServices = (repoRoot) => Promise.all(SERVICE_MODULES.map(async 
 
 /**
  * Builds the HTTP server: gate → services → static editor files.
- * @param {{secret: string, editorDir: string, services: Array<{configureServer: Function}>}} options
+ * @param {{secret: string, editorDir: string, services: Array<{configureServer: Function}>,
+ *   nativeFiles?: ReturnType<typeof createNativeFiles>}} options
  */
-export const createAppServer = async ({secret, editorDir, services}) => {
+export const createAppServer = async ({secret, editorDir, services, nativeFiles}) => {
 	const router = createRouter()
 	const httpServer = createServer()
 	// The same shape Vite passes to configureServer. config stays undefined, so
@@ -56,6 +58,10 @@ export const createAppServer = async ({secret, editorDir, services}) => {
 		for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value)
 		const denied = checkRequest(req, {secret, port: httpServer.address().port})
 		if (denied) return res.writeHead(denied[0], {'Content-Type': 'text/plain'}).end(denied[1])
+		if (nativeFiles && req.url.startsWith('/__native/')) {
+			nativeFiles.handle(req, res).catch((error) => fail(res, error))
+			return
+		}
 		router.handle(req, res, (error) => {
 			if (error) return fail(res, error)
 			serveStatic(req, res).catch((caught) => fail(res, caught))
@@ -83,20 +89,33 @@ export const listen = async (server, candidates) => {
 	throw Error('No free port')
 }
 
-/** Reads the first stdin line (the launch secret). stdin then stays open as a liveness signal. */
-const readSecret = () => new Promise((resolveSecret, reject) => {
+/**
+ * Reads the first stdin line (the launch secret). Later lines are app commands
+ * (see native-files.mjs), and stdin stays open as a liveness signal.
+ * @param {(line: string) => void} onCommand
+ */
+const readSecret = (onCommand) => new Promise((resolveSecret, reject) => {
 	const lines = createInterface({input: process.stdin})
-	lines.once('line', (line) => resolveSecret(line.trim()))
-	lines.once('close', () => reject(Error('stdin closed before the launch secret arrived')))
+	let secret = null
+	lines.on('line', (line) => {
+		if (secret === null) {
+			secret = line.trim()
+			resolveSecret(secret)
+		} else onCommand(line)
+	})
+	lines.once('close', () => {
+		if (secret === null) reject(Error('stdin closed before the launch secret arrived'))
+	})
 })
 
 const main = async () => {
-	const secret = await readSecret()
+	const nativeFiles = createNativeFiles()
+	const secret = await readSecret((line) => nativeFiles.register(line))
 	if (!/^[0-9a-f]{64}$/.test(secret)) throw Error('Invalid launch secret')
 	const resources = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 	const repoRoot = process.argv[2] ?? join(resources, 'repo')
 	const editorDir = process.argv[3] ?? join(resources, 'editor')
-	const server = await createAppServer({secret, editorDir, services: await loadServices(repoRoot)})
+	const server = await createAppServer({secret, editorDir, services: await loadServices(repoRoot), nativeFiles})
 	const port = await listen(server, [PREFERRED_PORT, 0])
 	process.stdout.write('READY ' + port + '\n')
 

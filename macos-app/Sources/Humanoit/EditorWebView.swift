@@ -10,6 +10,7 @@ extension Notification.Name {
 struct EditorWebView: NSViewRepresentable {
 	let port: Int
 	let secret: LaunchSecret
+	let bridge: NativeBridge
 
 	func makeCoordinator() -> EditorCoordinator {
 		EditorCoordinator(origin: "http://127.0.0.1:\(port)")
@@ -18,7 +19,11 @@ struct EditorWebView: NSViewRepresentable {
 	func makeNSView(context: Context) -> WKWebView {
 		let configuration = WKWebViewConfiguration()
 		configuration.preferences.isElementFullscreenEnabled = true
-		let webView = WKWebView(frame: .zero, configuration: configuration)
+		configuration.userContentController.add(bridge, name: NativeBridge.handlerName)
+		let webView = HumanoitWebView(frame: .zero, configuration: configuration)
+		webView.underPageBackgroundColor = NSApp.mainWindow?.backgroundColor ?? .windowBackgroundColor
+		webView.dragLayout = { [weak bridge] in bridge?.layout ?? DragLayout() }
+		bridge.webView = webView
 		context.coordinator.attach(webView)
 		#if DEBUG
 		webView.isInspectable = true
@@ -34,6 +39,10 @@ struct EditorWebView: NSViewRepresentable {
 	}
 
 	func updateNSView(_ nsView: WKWebView, context: Context) {}
+
+	static func dismantleNSView(_ nsView: WKWebView, coordinator: EditorCoordinator) {
+		nsView.configuration.userContentController.removeScriptMessageHandler(forName: NativeBridge.handlerName)
+	}
 }
 
 @MainActor

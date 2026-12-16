@@ -1,0 +1,5 @@
+/* Humanoit macOS app only: the menu bar replaces the in-page menu, and the
+   window's traffic lights sit at the left of the project bar. */
+html.humanoit-native .pg-project-topbar .file-menu,
+html.humanoit-native .pg-project-topbar .brand{display:none}
+html.humanoit-native .topbar{padding-left:var(--native-inset,0px)}
