@@ -15,7 +15,8 @@ export function epicSettings(cut){
 }
 
 export async function installedGrooms(){
-  if(!import.meta.env?.DEV&&import.meta.env?.MODE!=='web')return []
+  // The macOS app server mounts epicLocal like the dev server does.
+  if(!import.meta.env?.DEV&&import.meta.env?.MODE!=='web'&&!import.meta.env?.VITE_HUMANOIT_APP)return []
   const installed=await groomIndex()
   return Object.keys(catalog).filter(key=>installed.includes(key)).map(cut=>({
     ...catalog[cut],cut,id:'epic:'+cut,thumb:runtimeURL(directory+cut+'.jpg')
