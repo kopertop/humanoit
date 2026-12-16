@@ -1,0 +1,73 @@
+name: Humanoit
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: "XXXXXXXXXX"
+    CODE_SIGN_IDENTITY: "Apple Development"
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "202612161200"
+    SWIFT_VERSION: "6.0"
+    # Notarization requires the hardened runtime.
+    ENABLE_HARDENED_RUNTIME: YES
+    # The pre/post build scripts read the repo and write the bundle.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  Humanoit:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+    preBuildScripts:
+      - name: Bundle editor, services and Node
+        script: |
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          node "$SRCROOT/scripts/bundle-resources.mjs" "$CONFIGURATION"
+        basedOnDependencyAnalysis: false
+    postBuildScripts:
+      - name: Embed resources and sign Node helper
+        script: '/bin/sh "$SRCROOT/scripts/embed-resources.sh"'
+        basedOnDependencyAnalysis: false
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDisplayName: Humanoit
+        CFBundleName: Humanoit
+        LSApplicationCategoryType: public.app-category.graphics-design
+        LSMinimumSystemVersion: "26.0"
+        NSHumanReadableCopyright: Humanoit (MIT)
+        NSAppTransportSecurity:
+          # Only the loopback editor server is ever loaded; no arbitrary loads.
+          NSAllowsLocalNetworking: true
+    entitlements:
+      path: Resources/Humanoit.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.humanoit
+        GENERATE_INFOPLIST_FILE: NO
+        COMBINE_HIDPI_IMAGES: YES
+    scheme:
+      testTargets:
+        - HumanoitTests
+
+  HumanoitTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: Humanoit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.humanoit.tests
+        GENERATE_INFOPLIST_FILE: YES

@@ -63,11 +63,15 @@ final class ServerProcess {
 		self.input = input
 		Task { [weak self] in
 			// Keep draining stdout after READY so a chatty service never blocks on a full pipe.
-			for try await line in output.fileHandleForReading.bytes.lines {
-				guard let self else { return }
-				if case .starting = self.state, let port = ReadyLine.port(from: line) {
-					self.state = .ready(port: port)
+			do {
+				for try await line in output.fileHandleForReading.bytes.lines {
+					guard let self else { return }
+					if case .starting = self.state, let port = ReadyLine.port(from: line) {
+						self.state = .ready(port: port)
+					}
 				}
+			} catch {
+				// A read error means the process is gone; terminationHandler reports it.
 			}
 		}
 	}
