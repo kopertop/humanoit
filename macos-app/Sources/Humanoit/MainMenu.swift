@@ -57,8 +57,7 @@ enum MainMenu {
 			command("Change Body Engine…", .changeEngine, "", delegate),
 			.separator(),
 			action("Reload Editor", #selector(AppDelegate.reloadEditor(_:)), "r", target: delegate),
-			.separator(),
-			action("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
+			// macOS appends the standard Enter Full Screen item to the View menu.
 		]))
 
 		let window = menu("Window", [

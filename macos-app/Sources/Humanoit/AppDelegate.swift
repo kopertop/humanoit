@@ -7,8 +7,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
 	let server = ServerProcess()
 	let bridge = NativeBridge()
-	private var windowController: MainWindowController?
+	private(set) var windowController: MainWindowController?
 	private var pendingOpens: [URL] = []
+	private var quitConfirmed = false
+	private var confirmingQuit = false
 	private var isTesting: Bool { ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil }
 
 	func applicationWillFinishLaunching(_ notification: Notification) {
@@ -27,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 		}
 		controller.showWindow(nil)
 		server.start()
+		#if DEBUG
+		DebugHarness.shared.install(self)
+		#endif
 	}
 
 	func applicationWillTerminate(_ notification: Notification) {
@@ -40,11 +45,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 	// MARK: Quitting with unsaved changes
 
 	func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-		guard bridge.state.ready, !bridge.state.unsaved.isEmpty else { return .terminateNow }
-		Task { @MainActor in
-			NSApp.reply(toApplicationShouldTerminate: await confirmQuit())
+		if quitConfirmed || !bridge.state.ready || bridge.state.unsaved.isEmpty { return .terminateNow }
+		// Not .terminateLater: while AppKit waits for that reply it spins a modal run loop that
+		// starves main-actor tasks, so the prompt would never appear. Ask, then quit again.
+		if !confirmingQuit {
+			confirmingQuit = true
+			Task { @MainActor in
+				let proceed = await confirmQuit()
+				confirmingQuit = false
+				if proceed {
+					quitConfirmed = true
+					NSApp.terminate(nil)
+				}
+			}
 		}
-		return .terminateLater
+		return .terminateCancel
 	}
 
 	private func confirmQuit() async -> Bool {
@@ -91,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 			NSDocumentController.shared.noteNewRecentDocumentURL(Self.projectsFolder.appending(path: file))
 		}
 		if state.ready && !previous.ready {
-			windowController?.layoutTrafficLights()
+			windowController?.layoutTrafficLights(resendInset: true)
 			let opens = pendingOpens
 			pendingOpens.removeAll()
 			opens.forEach(open)

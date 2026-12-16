@@ -8,6 +8,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 	/// Height of the editor's project bar (--head in src/app/editor.css).
 	static let headerHeight: CGFloat = 46
 	private let bridge: NativeBridge
+	private var observedTitlebar = false
+	private var lastInset: CGFloat = -1
 
 	init(server: ServerProcess, bridge: NativeBridge, background: NSColor) {
 		self.bridge = bridge
@@ -47,10 +49,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 		window.title = state.name.isEmpty ? "Humanoit" : state.name
 		window.isDocumentEdited = !state.unsaved.isEmpty
 		window.representedURL = state.file.map { projectsFolder.appending(path: $0) }
+		// Changing the title or edited state makes AppKit re-lay out the title bar.
+		layoutTrafficLights()
 	}
 
 	/// Centers the traffic lights in the project bar and tells the page how much room they need.
-	func layoutTrafficLights() {
+	/// Pass `resendInset` when a page (re)loads, since the inset is otherwise only sent on change.
+	func layoutTrafficLights(resendInset: Bool = false) {
+		if resendInset { lastInset = -1 }
 		guard let window else { return }
 		if window.styleMask.contains(.fullScreen) {
 			bridge.setInset(0)
@@ -63,11 +69,35 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 		var frame = container.frame
 		frame.size.height = height
 		frame.origin.y = window.frame.height - height
-		container.frame = frame
+		// Only write changes: these frame updates also trigger the observers below.
+		if container.frame != frame { container.frame = frame }
 		for button in buttons {
-			button.setFrameOrigin(NSPoint(x: button.frame.minX, y: ((height - button.frame.height) / 2).rounded()))
+			let origin = NSPoint(x: button.frame.minX, y: ((height - button.frame.height) / 2).rounded())
+			if button.frame.origin != origin { button.setFrameOrigin(origin) }
 		}
-		bridge.setInset((buttons.last?.frame.maxX ?? 70) + 14)
+		let inset = (buttons.last?.frame.maxX ?? 70) + 14
+		if inset != lastInset && bridge.state.ready {
+			lastInset = inset
+			bridge.setInset(inset)
+		}
+		observeTitlebar(container: container, buttons: buttons)
+	}
+
+	/// AppKit re-lays out the title bar on its own (title, edited dot, appearance changes);
+	/// re-apply the inset position whenever it moves the container or the buttons.
+	private func observeTitlebar(container: NSView, buttons: [NSButton]) {
+		guard !observedTitlebar else { return }
+		observedTitlebar = true
+		for view in [container] + buttons {
+			view.postsFrameChangedNotifications = true
+			NotificationCenter.default.addObserver(
+				forName: NSView.frameDidChangeNotification, object: view, queue: .main
+			) { [weak self] _ in
+				MainActor.assumeIsolated {
+					DispatchQueue.main.async { self?.layoutTrafficLights() }
+				}
+			}
+		}
 	}
 
 	func windowDidResize(_ notification: Notification) { layoutTrafficLights() }

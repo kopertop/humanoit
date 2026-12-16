@@ -20,12 +20,15 @@ describe('createAppServer', () => {
 		dir = await mkdtemp(join(tmpdir(), 'humanoit-app-'))
 		await writeFile(join(dir, 'editor.html'), 'editor')
 		const passThrough = {configureServer: (shim) => shim.middlewares.use((req, res, next) => next())}
+		const echoOrigin = {configureServer: (shim) => {
+			shim.middlewares.use('/api/echo-origin', (req, res) => res.end(String(req.headers.origin)))
+		}}
 		const fakeKeys = {configureServer: (shim) => {
 			assert.equal(typeof shim.httpServer.once, 'function')
 			assert.equal(shim.config, undefined)
 			shim.middlewares.use('/api/humanoit/keys', (req, res) => res.end('keys:' + req.url))
 		}}
-		server = await createAppServer({secret, editorDir: dir, services: [passThrough, fakeKeys]})
+		server = await createAppServer({secret, editorDir: dir, services: [passThrough, echoOrigin, fakeKeys]})
 		port = await listen(server, [0])
 	})
 
@@ -43,6 +46,24 @@ describe('createAppServer', () => {
 
 	it('routes service prefixes before static files', async () => {
 		assert.equal(await (await get('/api/humanoit/keys/status')).text(), 'keys:/status')
+	})
+
+	it('supplies the page origin when WebKit omits it on a gated request', async () => {
+		const res = await fetch('http://127.0.0.1:' + port + '/api/echo-origin', {
+			method: 'POST',
+			headers: {cookie: COOKIE_NAME + '=' + secret},
+			body: 'x',
+		})
+		assert.equal(await res.text(), 'http://127.0.0.1:' + port)
+	})
+
+	it('keeps an origin the browser did send', async () => {
+		const res = await fetch('http://127.0.0.1:' + port + '/api/echo-origin', {
+			method: 'POST',
+			headers: {cookie: COOKIE_NAME + '=' + secret, origin: 'http://elsewhere.test'},
+			body: 'x',
+		})
+		assert.equal(await res.text(), 'http://elsewhere.test')
 	})
 
 	it('rejects requests without the launch cookie', async () => {
