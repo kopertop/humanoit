@@ -108,3 +108,42 @@ See the [editor guide](docs/editor.md) for shortcuts, cloth previews, texture ma
 Created and maintained by [Avetis Zakharyan](AUTHORS). Humanoit’s original code, documentation and three Soft Porcelain v1 texture maps use the [MIT License](LICENSE). Keep the copyright and permission notices in copies or substantial portions of the software or maps. A visible credit such as “Based on Humanoit by Avetis Zakharyan” is welcome and optional.
 
 [Third-party components and assets](LICENSES.md) have their own terms. The editor lists them under **About Humanoit → Licenses and credits**.
+
+## Build the Mac app
+
+The `macos-app/` folder builds Humanoit as a native macOS app. The editor runs inside the app window, and its local services run on a copy of Node bundled inside the app, so you don't need a separate Companion or a browser tab.
+
+**Requirements:** an Apple Silicon Mac with macOS 26 or later, Xcode 26, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), Node.js with npm, and an Apple Developer account.
+
+1. **Add your account settings.** Copy the sample file, then fill in your Team ID and a bundle ID. Your filled-in `.env` is gitignored, so your settings stay out of the repo.
+
+   ```sh
+   cd macos-app
+   cp .env.sample .env
+   ```
+
+2. **Generate the Xcode project.** Run this again whenever you change `.env`.
+
+   ```sh
+   ./scripts/generate-project.sh
+   ```
+
+3. **Build and run.** Open `Humanoit.xcodeproj` and run the **Humanoit** scheme, or build from the command line:
+
+   ```sh
+   xcodebuild -project Humanoit.xcodeproj -scheme Humanoit -configuration Debug build
+   ```
+
+   The first build takes a few minutes. It installs the npm dependencies, builds the editor and downloads a checksum-verified Node runtime. Later Debug builds reuse those files. To rebuild them, set `HUMANOIT_REBUILD=1`.
+
+**Install a notarized copy:** create a *Developer ID Application* certificate in **Xcode → Settings → Accounts**. Then store your notarization credentials under the profile name set in `.env`:
+
+```sh
+xcrun notarytool store-credentials humanoit-notary
+./scripts/release.sh check      # confirm the certificate and the notarization profile
+./scripts/release.sh notarize   # build, sign, notarize and staple
+```
+
+The signed app is saved as `build-release/Humanoit.zip`. Unzip it and move **Humanoit** to your Applications folder.
+
+The app logs to `~/Library/Logs/Humanoit/App.log`. To open the log, choose **Help → Show Log**.
