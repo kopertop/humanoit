@@ -60,6 +60,8 @@ export async function createStage(host,body,{panOnDrag=false}={}){
   if(panOnDrag){
     orbit.screenSpacePanning=true
     orbit.mouseButtons.LEFT=T.MOUSE.PAN
+    // Left drag pans, so the right button (also Ctrl-click and two-finger trackpad drags) orbits.
+    orbit.mouseButtons.RIGHT=T.MOUSE.ROTATE
     // OrbitControls swaps pan and rotate for Shift/Ctrl/Cmd. Keep those
     // drags panning and preserve Alt orbit when using a hair brush.
     renderer.domElement.addEventListener('pointerdown',e=>{

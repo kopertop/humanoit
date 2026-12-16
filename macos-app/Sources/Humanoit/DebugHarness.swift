@@ -49,6 +49,8 @@ final class DebugHarness {
 			result["state"] = stateDump(app)
 		case "dragClicks":
 			result["dragClicks"] = await dragClicks(app)
+		case "mouseDrag":
+			result["mouseDrag"] = await mouseDrag(app, arg)
 		case "focusWeb":
 			if let webView = app.bridge.webView { result["focused"] = webView.window?.makeFirstResponder(webView) ?? false }
 		case "pasteboard":
@@ -220,6 +222,43 @@ final class DebugHarness {
 		try? await Task.sleep(for: .milliseconds(300))
 		return ["emptyPoint": NSStringFromPoint(empty), "dragsAfterEmptyClick": afterEmpty,
 				"dragsAfterTabClick": drags.count - afterEmpty, "drags": drags, "tabPoint": tab ?? []]
+	}
+
+	/// "right|dx" or "left|dx": a real AppKit drag across the middle of the viewport.
+	private func mouseDrag(_ app: AppDelegate, _ arg: String) async -> [String: Any] {
+		guard let window = app.windowController?.window, let webView = app.bridge.webView else { return ["error": "not ready"] }
+		let parts = arg.split(separator: "|").map(String.init)
+		let right = parts.first == "right"
+		let dx = Double(parts.count > 1 ? parts[1] : "200") ?? 200
+		let rect = try? await webView.evaluateJavaScript(
+			"(()=>{const r=document.querySelector('.canvas-host canvas,canvas').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()") as? [Double]
+		guard let rect, rect.count == 2 else { return ["error": "no canvas"] }
+		func location(_ x: Double) -> NSPoint {
+			let local = webView.isFlipped ? CGPoint(x: x, y: rect[1]) : CGPoint(x: x, y: webView.bounds.height - rect[1])
+			return webView.convert(local, to: nil)
+		}
+		func send(_ type: NSEvent.EventType, _ x: Double) {
+			guard let event = NSEvent.mouseEvent(with: type, location: location(x), modifierFlags: [],
+				timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+				eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+			switch type {
+			case .rightMouseDown: webView.rightMouseDown(with: event)
+			case .rightMouseDragged: webView.rightMouseDragged(with: event)
+			case .rightMouseUp: webView.rightMouseUp(with: event)
+			case .leftMouseDown: webView.mouseDown(with: event)
+			case .leftMouseDragged: webView.mouseDragged(with: event)
+			default: webView.mouseUp(with: event)
+			}
+		}
+		send(right ? .rightMouseDown : .leftMouseDown, rect[0])
+		try? await Task.sleep(for: .milliseconds(80))
+		for step in 1...12 {
+			send(right ? .rightMouseDragged : .leftMouseDragged, rect[0] + dx * Double(step) / 12)
+			try? await Task.sleep(for: .milliseconds(30))
+		}
+		send(right ? .rightMouseUp : .leftMouseUp, rect[0] + dx)
+		try? await Task.sleep(for: .milliseconds(400))
+		return ["button": right ? "right" : "left", "dx": dx, "from": rect, "menuOpen": NSApp.windows.contains { $0.className.contains("Menu") && $0.isVisible }]
 	}
 
 	private func endSheet(_ app: AppDelegate, _ choice: String) -> String {
