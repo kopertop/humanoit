@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 			UserDefaults.standard.set(color.hexString, forKey: Self.backgroundKey)
 			controller.window?.backgroundColor = color
 		}
+		server.onReady = { [weak self] port in self?.warnIfPortChanged(port) }
+		server.onExit = { [weak self] in self?.bridge.reset() }
 		controller.showWindow(nil)
 		server.start()
 		#if DEBUG
@@ -109,6 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 		}
 		if state.ready && !previous.ready {
 			windowController?.layoutTrafficLights(resendInset: true)
+		}
+		// Files opened while the editor was loading or showing a dialog run once it is free.
+		if state.ready && !state.busy && (!previous.ready || previous.busy) && !pendingOpens.isEmpty {
 			let opens = pendingOpens
 			pendingOpens.removeAll()
 			opens.forEach(open)
@@ -122,19 +127,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 	}
 
 	private func open(_ url: URL) {
-		guard bridge.state.ready else {
+		guard bridge.state.ready, !bridge.state.busy else {
 			pendingOpens.append(url)
 			return
 		}
 		NSDocumentController.shared.noteNewRecentDocumentURL(url)
 		switch OpenTarget.classify(url, projectsFolder: Self.projectsFolder) {
 		case .project(let file):
-			Task { await bridge.run("openRecent", file) }
-		case .external(let url):
-			guard let token = server.registerFile(url) else { return }
-			Task { await bridge.run("openExternal", ["token": token, "name": url.lastPathComponent]) }
+			Task { if await !bridge.run("openRecent", file) { requeueIfBusy(url) } }
+		case .external(let file):
+			guard let token = server.registerFile(file) else { return }
+			Task { if await !bridge.run("openExternal", ["token": token, "name": file.lastPathComponent]) { requeueIfBusy(url) } }
 		}
 		windowController?.window?.makeKeyAndOrderFront(nil)
+	}
+
+	/// The editor refuses file commands while busy; try again when it is free instead of dropping the file.
+	private func requeueIfBusy(_ url: URL) {
+		if bridge.state.busy { pendingOpens.append(url) }
+	}
+
+	/// Web storage is per origin. On another port, earlier presets, settings and recents are hidden.
+	private func warnIfPortChanged(_ port: Int) {
+		guard port != ServerProcess.preferredPort, let window = windowController?.window else { return }
+		let alert = NSAlert()
+		alert.alertStyle = .warning
+		alert.messageText = "Another app is using port \(ServerProcess.preferredPort)"
+		alert.informativeText = "Humanoit started on port \(port) instead, so presets saved in the app, settings and recent "
+			+ "projects from earlier sessions are hidden this time. Projects in ~/Humanoit/Projects are unaffected. "
+			+ "Quit the other app and restart Humanoit to see them again."
+		alert.beginSheetModal(for: window)
 	}
 
 	func menuNeedsUpdate(_ menu: NSMenu) {

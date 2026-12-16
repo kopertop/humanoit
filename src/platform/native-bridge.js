@@ -19,13 +19,17 @@ export const isBusy=(ctx,doc)=>!!ctx.loading||!!doc.querySelector('dialog[open],
  * @returns {Promise<boolean>} false when the user cancels
  */
 export async function reviewUnsaved(ctx){
-  for(const project of ctx.files.projects()){
-    const dirty=project.current?ctx.files.dirty()||!!ctx.hairPreview:project.modified
-    if(!dirty)continue
-    if(!project.current&&!await ctx.files.switchTo(project.session))return false
+  // Re-read the projects on every pass: switching parks the active project,
+  // so a snapshot's "current" flag goes stale after the first switch.
+  const reviewed=new Set()
+  for(;;){
+    const next=ctx.files.projects().find(p=>!reviewed.has(p.session)&&
+      (p.current?ctx.files.dirty()||!!ctx.hairPreview:p.modified))
+    if(!next)return true
+    reviewed.add(next.session)
+    if(!next.current&&!await ctx.files.switchTo(next.session))return false
     if(!await ctx.files.guard())return false
   }
-  return true
 }
 
 /**

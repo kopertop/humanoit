@@ -58,18 +58,23 @@ export const createAppServer = async ({secret, editorDir, services, nativeFiles}
 		for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value)
 		const denied = checkRequest(req, {secret, port: httpServer.address().port})
 		if (denied) return res.writeHead(denied[0], {'Content-Type': 'text/plain'}).end(denied[1])
-		// WebKit omits Origin on fetches made with mode:'same-origin' (Chrome sends it), and the
-		// services require it on writes. This request already passed the launch-secret gate, so
-		// it came from our own page: supply that origin, as Chrome would.
-		if (!req.headers.origin || req.headers.origin === 'null') req.headers.origin = 'http://127.0.0.1:' + httpServer.address().port
-		if (nativeFiles && req.url.startsWith('/__native/')) {
-			nativeFiles.handle(req, res).catch((error) => fail(res, error))
-			return
+		// WebKit sends Origin: null on fetches made with mode:'same-origin' (Chrome sends the real
+		// origin), and the services require the real one on writes. Supply it when the browser
+		// says the request is same-origin, or sent no Origin at all. Opaque documents (data:,
+		// sandboxed) are cross-site to this server, so their "null" is kept and rejected.
+		const sameOrigin = req.headers['sec-fetch-site'] === 'same-origin'
+		if (req.headers.origin === undefined || (req.headers.origin === 'null' && sameOrigin)) {
+			req.headers.origin = 'http://127.0.0.1:' + httpServer.address().port
 		}
-		router.handle(req, res, (error) => {
+		const route = () => router.handle(req, res, (error) => {
 			if (error) return fail(res, error)
 			serveStatic(req, res).catch((caught) => fail(res, caught))
 		})
+		if (nativeFiles && req.url.startsWith('/__native/')) {
+			nativeFiles.handle(req, res).then((handled) => handled || route()).catch((error) => fail(res, error))
+			return
+		}
+		route()
 	})
 	return httpServer
 }

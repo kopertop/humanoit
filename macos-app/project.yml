@@ -21,6 +21,8 @@ settings:
     ENABLE_HARDENED_RUNTIME: YES
     # The pre/post build scripts read the repo and write the bundle.
     ENABLE_USER_SCRIPT_SANDBOXING: NO
+    # The bundled Node helper is darwin-arm64: Apple silicon only.
+    ARCHS: arm64
 
 targets:
   Humanoit:

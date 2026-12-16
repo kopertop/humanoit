@@ -1,4 +1,5 @@
 import {createReadStream} from 'node:fs'
+import {pipeline} from 'node:stream'
 import {stat} from 'node:fs/promises'
 import {basename} from 'node:path'
 
@@ -51,7 +52,8 @@ export const createNativeFiles = ({maxBytes = 256e6, ttlMs = 60000} = {}) => {
 			'Cache-Control': 'no-store',
 			'X-File-Name': encodeURIComponent(basename(path)),
 		})
-		createReadStream(path).pipe(res)
+		// The file can move or change permissions after stat; end the response, not the server.
+		pipeline(createReadStream(path), res, () => {})
 		return true
 	}
 

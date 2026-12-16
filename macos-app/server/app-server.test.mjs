@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {after, before, describe, it} from 'node:test'
 import {COOKIE_NAME} from './gate.mjs'
 import {createAppServer, listen} from './app-server.mjs'
+import {createNativeFiles} from './native-files.mjs'
 
 const secret = 'c'.repeat(64)
 const close = (server) => new Promise((resolve) => server.close(resolve))
@@ -28,7 +29,8 @@ describe('createAppServer', () => {
 			assert.equal(shim.config, undefined)
 			shim.middlewares.use('/api/humanoit/keys', (req, res) => res.end('keys:' + req.url))
 		}}
-		server = await createAppServer({secret, editorDir: dir, services: [passThrough, echoOrigin, fakeKeys]})
+		server = await createAppServer({secret, editorDir: dir, services: [passThrough, echoOrigin, fakeKeys],
+			nativeFiles: createNativeFiles()})
 		port = await listen(server, [0])
 	})
 
@@ -57,6 +59,18 @@ describe('createAppServer', () => {
 		assert.equal(await res.text(), 'http://127.0.0.1:' + port)
 	})
 
+	it('upgrades WebKit\'s "null" origin only on a same-origin fetch', async () => {
+		const send = (site) => fetch('http://127.0.0.1:' + port + '/api/echo-origin', {
+			method: 'POST',
+			headers: {cookie: COOKIE_NAME + '=' + secret, origin: 'null', ...(site ? {'sec-fetch-site': site} : {})},
+			body: 'x',
+		})
+		assert.equal(await (await send('same-origin')).text(), 'http://127.0.0.1:' + port)
+		// Opaque documents (data:, sandboxed) are not same-origin and stay "null".
+		assert.equal(await (await send('cross-site')).text(), 'null')
+		assert.equal(await (await send(null)).text(), 'null')
+	})
+
 	it('keeps an origin the browser did send', async () => {
 		const res = await fetch('http://127.0.0.1:' + port + '/api/echo-origin', {
 			method: 'POST',
@@ -64,6 +78,11 @@ describe('createAppServer', () => {
 			body: 'x',
 		})
 		assert.equal(await res.text(), 'http://elsewhere.test')
+	})
+
+	it('answers /__native/ paths that are not file tokens instead of hanging', async () => {
+		const res = await get('/__native/open/NOT-A-TOKEN')
+		assert.equal(res.status, 404)
 	})
 
 	it('rejects requests without the launch cookie', async () => {

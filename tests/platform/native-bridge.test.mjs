@@ -107,4 +107,30 @@ describe('reviewUnsaved', () => {
 		cancelling.files.guard = async () => false
 		assert.equal(await reviewUnsaved(cancelling), false)
 	})
+
+	it('still reviews the originally active project after switching away from it', async () => {
+		// Sessions: B parked with changes, A active with changes. Switching parks A as modified.
+		const sessions = {A: {name: 'A', modified: false}, B: {name: 'B', modified: true}}
+		let active = 'A'
+		const saved = new Set()
+		const ctx = {
+			hairPreview: null,
+			files: {
+				projects: () => ['B', 'A'].map((id) => ({session: id, current: id === active, name: id, modified: sessions[id].modified})),
+				dirty: () => !saved.has(active),
+				switchTo: async (id) => {
+					sessions[active].modified = !saved.has(active)
+					active = id
+					return true
+				},
+				guard: async () => {
+					saved.add(active)
+					sessions[active].modified = false
+					return true
+				},
+			},
+		}
+		assert.equal(await reviewUnsaved(ctx), true)
+		assert.deepEqual([...saved].sort(), ['A', 'B'])
+	})
 })

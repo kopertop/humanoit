@@ -1,4 +1,5 @@
 import {createReadStream} from 'node:fs'
+import {pipeline} from 'node:stream'
 import {realpath, stat} from 'node:fs/promises'
 import {extname, join, sep} from 'node:path'
 
@@ -87,6 +88,7 @@ export const createStatic = async (dir) => {
 			'Cache-Control': 'no-cache',
 		})
 		if (req.method === 'HEAD') return res.end()
-		createReadStream(found.file).pipe(res)
+		// A read error (file replaced or unreadable after stat) must end this response, not the server.
+		pipeline(createReadStream(found.file), res, () => {})
 	}
 }

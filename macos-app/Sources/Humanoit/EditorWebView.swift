@@ -13,7 +13,7 @@ struct EditorWebView: NSViewRepresentable {
 	let bridge: NativeBridge
 
 	func makeCoordinator() -> EditorCoordinator {
-		EditorCoordinator(origin: "http://127.0.0.1:\(port)")
+		EditorCoordinator(origin: "http://127.0.0.1:\(port)", bridge: bridge)
 	}
 
 	func makeNSView(context: Context) -> WKWebView {
@@ -46,16 +46,18 @@ struct EditorWebView: NSViewRepresentable {
 }
 
 @MainActor
-final class EditorCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class EditorCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, NSWindowDelegate {
 	#if DEBUG
 	static var debugDownloadDirectory: URL?
 	#endif
 	private let origin: String
+	private weak var bridge: NativeBridge?
 	private var popups: [NSWindow] = []
 	private var reloadObserver: NSObjectProtocol?
 
-	init(origin: String) {
+	init(origin: String, bridge: NativeBridge) {
 		self.origin = origin
+		self.bridge = bridge
 	}
 
 	func attach(_ webView: WKWebView) {
@@ -94,7 +96,13 @@ final class EditorCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
 		download.delegate = self
 	}
 
+	/// A new page (navigation, reload) starts with no editor state until native.js reports again.
+	func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+		if webView === bridge?.webView { bridge?.reset() }
+	}
+
 	func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+		if webView === bridge?.webView { bridge?.reset() }
 		webView.reload()
 	}
 
@@ -183,10 +191,23 @@ final class EditorCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
 		window.title = "Humanoit"
 		window.contentView = popup
 		window.isReleasedWhenClosed = false
+		window.delegate = self
 		window.center()
 		window.makeKeyAndOrderFront(nil)
 		popups.append(window)
 		return popup
+	}
+
+	/// Closing a popup window (e.g. the hair solver) must stop its page and workers, not just hide it.
+	func windowWillClose(_ notification: Notification) {
+		guard let window = notification.object as? NSWindow, popups.contains(where: { $0 === window }) else { return }
+		if let webView = window.contentView as? WKWebView {
+			webView.stopLoading()
+			webView.navigationDelegate = nil
+			webView.uiDelegate = nil
+		}
+		window.contentView = nil
+		popups.removeAll { $0 === window }
 	}
 
 	func webViewDidClose(_ webView: WKWebView) {

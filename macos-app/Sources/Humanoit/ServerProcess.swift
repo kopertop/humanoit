@@ -26,8 +26,13 @@ final class ServerProcess {
 	static let logURL = FileManager.default.homeDirectoryForCurrentUser
 		.appending(path: "Library/Logs/Humanoit/App.log")
 
+	/// Must match PREFERRED_PORT in server/app-server.mjs. Web storage is keyed by this origin.
+	static let preferredPort = 5874
+
 	private(set) var state: ServerState = .starting
 	let secret = LaunchSecret()
+	@ObservationIgnored var onReady: ((Int) -> Void)?
+	@ObservationIgnored var onExit: (() -> Void)?
 	@ObservationIgnored private var process: Process?
 	@ObservationIgnored private var input: Pipe?
 	@ObservationIgnored private var stopping = false
@@ -68,6 +73,7 @@ final class ServerProcess {
 					guard let self else { return }
 					if case .starting = self.state, let port = ReadyLine.port(from: line) {
 						self.state = .ready(port: port)
+						self.onReady?(port)
 					}
 				}
 			} catch {
@@ -107,6 +113,7 @@ final class ServerProcess {
 	private func exited(status: Int32) {
 		process = nil
 		input = nil
+		onExit?()
 		if stopping { return }
 		state = .failed("The editor server stopped unexpectedly (exit \(status)).")
 	}
