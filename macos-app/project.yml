@@ -1,13 +1,17 @@
 name: Humanoit
 options:
-  bundleIdPrefix: com.example
   deploymentTarget:
     macOS: "26.0"
   createIntermediateGroups: true
 
+# Account-specific values come from .env via scripts/generate-project.sh.
+configFiles:
+  Debug: Config/Local.xcconfig
+  Release: Config/Local.xcconfig
+
 settings:
   base:
-    DEVELOPMENT_TEAM: "XXXXXXXXXX"
+    DEVELOPMENT_TEAM: $(HUMANOIT_TEAM_ID)
     CODE_SIGN_IDENTITY: "Apple Development"
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "0.1.0"
@@ -53,7 +57,7 @@ targets:
         com.apple.security.app-sandbox: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.humanoit
+        PRODUCT_BUNDLE_IDENTIFIER: $(HUMANOIT_BUNDLE_ID)
         GENERATE_INFOPLIST_FILE: NO
         COMBINE_HIDPI_IMAGES: YES
     scheme:
@@ -69,5 +73,5 @@ targets:
       - target: Humanoit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.humanoit.tests
+        PRODUCT_BUNDLE_IDENTIFIER: $(HUMANOIT_BUNDLE_ID).tests
         GENERATE_INFOPLIST_FILE: YES

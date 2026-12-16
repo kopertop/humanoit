@@ -5,3 +5,7 @@ DerivedData/
 xcuserdata/
 *.xcuserstate
 .DS_Store
+.env
+Config/
+# The repo root ignores .env.*; keep the committed sample.
+!.env.sample

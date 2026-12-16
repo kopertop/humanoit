@@ -3,7 +3,7 @@ import SwiftUI
 import WebKit
 
 extension Notification.Name {
-	static let humanoitReload = Notification.Name("com.example.humanoit.reload")
+	static let humanoitReload = Notification.Name("humanoit.reload")
 }
 
 /// Hosts the editor. Only the loopback origin loads in-app; other links open in the browser.

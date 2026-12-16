@@ -2,12 +2,13 @@
 # Developer ID build + notarization for personal distribution (no App Store).
 # Usage: ./scripts/release.sh [check|build|notarize]
 # One-time setup: create a "Developer ID Application" certificate in Xcode → Settings → Accounts,
-# then: xcrun notarytool store-credentials humanoit-notary
+# then: xcrun notarytool store-credentials <HUMANOIT_NOTARY_PROFILE from .env>
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. ./scripts/load-env.sh
 
 MODE="${1:-check}"
-PROFILE="${HUMANOIT_NOTARY_PROFILE:-humanoit-notary}"
+PROFILE="$HUMANOIT_NOTARY_PROFILE"
 ARCHIVE="build-release/Humanoit.xcarchive"
 APP="$ARCHIVE/Products/Applications/Humanoit.app"
 
@@ -24,13 +25,13 @@ check() {
 }
 
 build() {
-	xcodegen generate
+	./scripts/generate-project.sh
 	# Manual Developer ID signing during archive, so embed-resources.sh signs the Node helper
 	# with the same identity. Xcode's export step would re-sign it and drop its JIT entitlements.
 	xcodebuild -project Humanoit.xcodeproj -scheme Humanoit -configuration Release \
 		-archivePath "$ARCHIVE" archive \
 		CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" \
-		DEVELOPMENT_TEAM=XXXXXXXXXX PROVISIONING_PROFILE_SPECIFIER=""
+		DEVELOPMENT_TEAM="$HUMANOIT_TEAM_ID" PROVISIONING_PROFILE_SPECIFIER=""
 	codesign --verify --deep --strict --verbose=2 "$APP"
 }
 
